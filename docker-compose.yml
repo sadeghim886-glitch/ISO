@@ -1,0 +1,32 @@
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: enms
+      POSTGRES_PASSWORD: enms_admin
+      POSTGRES_DB: enms
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./enms_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./enms_flow_ext.sql:/docker-entrypoint-initdb.d/02_flow.sql:ro
+      - ./deploy/03_roles.sql:/docker-entrypoint-initdb.d/03_roles.sql:ro
+    ports: ["5432:5432"]
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports: ["8080:8080"]
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://enms_app:enms_app@db:5432/enms
+      KC_ISSUER: http://localhost:8080/realms/enms
+      KC_AUDIENCE: enms-api
+      KC_JWKS_URL: http://keycloak:8080/realms/enms/protocol/openid-connect/certs
+      AUTH_DISABLED: "false"
+    depends_on: [db, keycloak]
+    ports: ["8000:8000"]
+volumes:
+  pgdata:
