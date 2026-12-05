@@ -1,0 +1,23 @@
+{
+  "name": "plant-gw-1",
+  "api_url": "http://localhost:8000",
+  "buffer_path": "gateway_buffer.db",
+  "batch_size": 500,
+  "flush_seconds": 30,
+  "auth": {
+    "token_url": "http://localhost:8080/realms/enms/protocol/openid-connect/token",
+    "client_id": "enms-gateway"
+  },
+  "drivers": {
+    "sim": {"type": "simulator", "base_kw": 120},
+    "plc1": {"type": "modbus", "host": "192.168.1.50", "port": 502},
+    "broker": {"type": "mqtt", "host": "192.168.1.10", "port": 1883}
+  },
+  "points": [
+    {"meter_id": "00000000-0000-0000-0000-000000000000", "driver": "sim", "mode": "counter", "interval_seconds": 900},
+    {"meter_id": "00000000-0000-0000-0000-000000000001", "driver": "plc1", "mode": "counter", "interval_seconds": 900,
+     "register": 4010, "type": "float32", "word_order": "big", "unit": 1, "scale": 1.0},
+    {"meter_id": "00000000-0000-0000-0000-000000000002", "driver": "broker", "mode": "value", "interval_seconds": 900,
+     "topic": "plant/gas/flow", "json_path": "m3"}
+  ]
+}
