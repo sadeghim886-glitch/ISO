@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ویرایشگر PFD و ترازنامه انرژی</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--tx:#1d1d1b;--mu:#6b6b66;--bd:#d8d8d2;--ok:#0f6e56;--bad:#c0392b;color-scheme:light dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171716;--card:#222220;--tx:#ececE8;--mu:#a3a39d;--bd:#3a3a36;--ok:#4fc3a1;--bad:#f07a6a}}
+:root[data-theme="dark"]{--bg:#171716;--card:#222220;--tx:#ececE8;--mu:#a3a39d;--bd:#3a3a36;--ok:#4fc3a1;--bad:#f07a6a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.7 Tahoma,"Segoe UI",system-ui,sans-serif;padding:14px;max-width:980px;margin-inline:auto}
+h1{font-size:17px;margin:0}.sub{color:var(--mu);font-size:12px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+button,select,input,textarea{font:inherit;font-size:12px;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:4px 10px}
+button{cursor:pointer;border-radius:16px}button.on{background:var(--tx);color:var(--bg)}button.dng{color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:10px}
+.scroll{overflow-x:auto}
+svg{display:block;min-width:780px;width:100%;height:auto;user-select:none}
+.node{touch-action:none;cursor:grab}
+.node rect{fill:var(--card);stroke:var(--bd);stroke-width:1.5}
+.node.bad rect{stroke:var(--bad)}.node.pend rect{stroke-dasharray:5 3}
+.node.sel rect{stroke:var(--tx);stroke-width:2.5}
+.node text{fill:var(--tx);font-size:11px;pointer-events:none}.node .m{fill:var(--mu);font-size:9px}
+.edge .b{fill:none;opacity:.55}.edge .f{fill:none;stroke:#fff;stroke-width:1.6;stroke-dasharray:3 9;opacity:.8;animation:mv 1.2s linear infinite;pointer-events:none}
+.edge .h{fill:none;stroke:transparent;stroke-width:14;cursor:pointer}
+@keyframes mv{to{stroke-dashoffset:-12}}
+@media (prefers-reduced-motion:reduce){.edge .f{animation:none}}
+.edge text{font-size:9px;fill:var(--tx);paint-order:stroke;stroke:var(--card);stroke-width:3px;pointer-events:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.fld{display:flex;flex-direction:column;font-size:11px;color:var(--mu);gap:2px}.fld input,.fld select{color:var(--tx)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:10px}
+.kv div{border:1px solid var(--bd);border-radius:8px;padding:6px 8px;background:var(--card)}.kv b{display:block;font-size:16px}.kv span{font-size:11px;color:var(--mu)}
+table{border-collapse:collapse;width:100%;min-width:520px;font-size:12px}th,td{padding:4px 8px;border-bottom:1px solid var(--bd);text-align:start}
+.ok{color:var(--ok)}.bad{color:var(--bad);font-weight:bold}
+.iss{font-size:12px;margin-top:8px}.iss div{color:var(--bad)}
+</style>
+</head>
+<body>
+<h1>ویرایشگر PFD و ترازنامه انرژی</h1>
+<div class="sub">بلوک را بکشید · «اتصال جریان» را روشن کنید و دو بلوک را پشت‌سرهم بزنید · ترازنامه زنده است</div>
+<div class="bar">
+ <select id="tpl"><option value="ind">نمونه: مجتمع صنعتی</option><option value="bld">نمونه: ساختمان تجاری</option><option value="empty">نمودار خالی</option></select>
+ <button id="bLoad">بارگذاری نمونه</button><button id="bUndo">↩ بازگشت</button>
+</div>
+<div class="bar">
+ <select id="addT"></select><button id="bAdd">+ بلوک</button>
+ <select id="car"></select><button id="bCon">اتصال جریان</button><span class="sub" id="msg"></span>
+</div>
+<div class="card scroll"><svg id="svg" viewBox="0 0 900 520"></svg></div>
+<div class="card" id="panel"></div>
+<div class="kv" id="kpi"></div>
+<div class="card scroll"><table id="tb"></table><div class="iss" id="iss"></div></div>
+<details class="card"><summary>JSON (سازگار با PUT /flow/diagrams/{id})</summary>
+ <textarea id="js" rows="8" style="width:100%;box-sizing:border-box;direction:ltr;margin-top:6px"></textarea>
+ <div class="bar"><button id="bExp">ساخت JSON از نمودار</button><button id="bImp">بارگذاری از JSON</button></div>
+</details>
+<script>
+const $=i=>document.getElementById(i);
+const fa=n=>Math.round(+n||0).toLocaleString('fa-IR');
+const faD=s=>String(s).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]).replace('.','٫');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CAR={ELEC:['برق','#378ADD'],NG:['گاز طبیعی','#E08A1E'],DIESEL:['گازوئیل','#8a6d3b'],LPG:['LPG','#b5651d'],STEAM:['بخار','#D4537E'],AIR:['هوای فشرده','#1D9E75'],COOL:['سرمایش','#5BB8D4'],USEFUL:['خروجی مفید','#6aa84f']};
+const TYP={source:'منبع',conversion:'تبدیل',distribution:'توزیع',process:'فرایند',storage:'ذخیره',output:'خروجی'};
+const W=120,H=52,VW=900,VH=520,TOL=2;
+const T={
+ind:{n:[['grid','شبکه برق','source',10,40,0],['solar','خورشیدی PV','source',10,140,0],['gas','گاز طبیعی','source',10,420,0],['trafo','پست و توزیع برق','distribution',190,60,250],['boiler','دیگ بخار','conversion',190,420,600],['comp','هوای فشرده','conversion',370,170,250],['chill','چیلر و سرمایش','conversion',370,290,200],['furn','کوره','process',560,60,1050],['a','خط تولید A','process',560,190,550],['b','خط تولید B','process',560,310,350],['bld','ساختمان‌ها','process',560,430,150],['out','خروجی مفید','output',760,230,0]],
+ e:[['grid','trafo','ELEC',4600],['solar','trafo','ELEC',400],['trafo','comp','ELEC',900],['trafo','chill','ELEC',800],['trafo','furn','ELEC',1500],['trafo','a','ELEC',700],['trafo','b','ELEC',600],['trafo','bld','ELEC',250],['gas','boiler','NG',4000],['gas','furn','NG',2000],['boiler','a','STEAM',1800],['boiler','b','STEAM',1200],['boiler','bld','STEAM',400],['comp','furn','AIR',100],['comp','a','AIR',300],['comp','b','AIR',250],['chill','furn','COOL',150],['chill','a','COOL',250],['chill','bld','COOL',200],['furn','out','USEFUL',2700],['a','out','USEFUL',2500],['b','out','USEFUL',1700],['bld','out','USEFUL',700]]},
+bld:{n:[['grid','شبکه برق','source',10,60,0],['gas','گاز طبیعی','source',10,380,0],['trafo','تابلوی اصلی','distribution',190,60,20],['boiler','موتورخانه','conversion',190,380,130],['chill','چیلر','conversion',370,20,60],['light','روشنایی','process',370,110,30],['equip','تجهیزات و IT','process',370,200,10],['elev','آسانسور','process',370,290,5],['dhw','آب گرم مصرفی','process',370,400,20],['ahu','تهویه (AHU)','process',560,60,120],['out','خدمات مفید','output',760,200,0]],
+ e:[['grid','trafo','ELEC',800],['trafo','chill','ELEC',300],['trafo','ahu','ELEC',150],['trafo','light','ELEC',200],['trafo','equip','ELEC',100],['trafo','elev','ELEC',30],['gas','boiler','NG',500],['boiler','ahu','STEAM',250],['boiler','dhw','STEAM',120],['chill','ahu','COOL',240],['ahu','out','USEFUL',520],['light','out','USEFUL',170],['equip','out','USEFUL',90],['elev','out','USEFUL',25],['dhw','out','USEFUL',100]]},
+empty:{n:[],e:[]}};
+let S,sel=null,mode=false,pend=null,hist=[],drag=null,seq=1;
+const snap=()=>JSON.stringify(S);
+const push=()=>{hist.push(snap());if(hist.length>40)hist.shift()};
+const save=()=>{try{localStorage.setItem('enms_pfd_editor_v1',snap())}catch(e){}notify()};
+const say=t=>{$('msg').textContent=t||''};
+const opts=(m,cur)=>Object.entries(m).map(([k,v])=>`<option value="${k}"${k===cur?' selected':''}>${Array.isArray(v)?v[0]:v}</option>`).join('');
+function build(k){const t=T[k];return{nodes:t.n.map(([key,label,node_type,x,y,loss_kw])=>({key,label,node_type,x,y,loss_kw})),edges:t.e.map(([src,dst,carrier,kw])=>({src,dst,carrier,kw}))}}
+const nodeOf=k=>S.nodes.find(n=>n.key===k);
+function bal(){const r={};S.nodes.forEach(n=>r[n.key]={i:0,o:0});
+ S.edges.forEach(e=>{if(r[e.src])r[e.src].o+=+e.kw||0;if(r[e.dst])r[e.dst].i+=+e.kw||0});return r}
+function stat(r){const out=[];
+ S.nodes.forEach(n=>{if(n.node_type==='source'||n.node_type==='output')return;
+  const b=r[n.key],l=+n.loss_kw||0,c=b.i-b.o-l,p=b.i?100*c/b.i:0;out.push({n,b,l,c,p,ok:b.i>0&&Math.abs(p)<=TOL})});return out}
+function geo(a,b){
+ if(b.x>=a.x+W+10){const x1=a.x+W,y1=a.y+H/2,x2=b.x,y2=b.y+H/2,m=(x1+x2)/2;return{p:`M${x1},${y1}C${m},${y1} ${m},${y2} ${x2},${y2}`,mx:m,my:(y1+y2)/2}}
+ const dn=b.y>a.y,x1=a.x+W/2,y1=a.y+(dn?H:0),x2=b.x+W/2,y2=b.y+(dn?0:H),m=(y1+y2)/2;
+ return{p:`M${x1},${y1}C${x1},${m} ${x2},${m} ${x2},${y2}`,mx:(x1+x2)/2,my:m}}
+function draw(){
+ let h='';
+ S.edges.forEach((e,i)=>{const a=nodeOf(e.src),b=nodeOf(e.dst);if(!a||!b)return;
+  const g=geo(a,b),col=(CAR[e.carrier]||[0,'#888'])[1],w=Math.max(1.5,Math.sqrt(+e.kw||0)/3.2),s=sel&&sel.t==='e'&&sel.i===i;
+  h+=`<g class="edge">${s?`<path d="${g.p}" fill="none" stroke="var(--tx)" stroke-width="${w+4}" opacity=".25"/>`:''}<path class="b" d="${g.p}" stroke="${col}" stroke-width="${w}"/><path class="f" d="${g.p}"/><text x="${g.mx}" y="${g.my+3}" text-anchor="middle">${fa(e.kw)}</text><path class="h" data-e="${i}" d="${g.p}"/></g>`});
+ const bad={};stat(bal()).forEach(s=>{if(!s.ok)bad[s.n.key]=1});
+ S.nodes.forEach(n=>{const s=sel&&sel.t==='n'&&sel.k===n.key;
+  h+=`<g class="node${s?' sel':''}${pend===n.key?' pend':''}${bad[n.key]?' bad':''}" data-k="${esc(n.key)}"><rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="${n.node_type==='source'?26:8}"/><text x="${n.x+W/2}" y="${n.y+21}" text-anchor="middle">${esc(n.label)}</text><text class="m" x="${n.x+W/2}" y="${n.y+38}" text-anchor="middle">${TYP[n.node_type]}${+n.loss_kw?' · تلفات '+fa(n.loss_kw):''}</text></g>`});
+ $('svg').innerHTML=h}
+function kpi(){const r=bal();let tin=0,use=0,loss=0;
+ S.nodes.forEach(n=>{if(n.node_type==='source')tin+=r[n.key].o;else if(n.node_type==='output')use+=r[n.key].i;else loss+=+n.loss_kw||0});
+ const un=tin-use-loss;
+ $('kpi').innerHTML=[[fa(tin)+' kW','کل ورودی'],[fa(use)+' kW','خروجی مفید'],[fa(loss)+' kW','کل تلفات'],[tin?faD((100*use/tin).toFixed(1))+'٪':'—','راندمان کل'],[fa(un)+' kW','بدون توجیه']].map(k=>`<div><b>${k[0]}</b><span>${k[1]}</span></div>`).join('')}
+function table(){
+ const st=stat(bal());
+ $('tb').innerHTML='<tr><th>گره</th><th>ورودی</th><th>خروجی</th><th>تلفات</th><th>خطای بستن</th><th>وضعیت</th></tr>'+st.map(s=>`<tr><td>${esc(s.n.label)}</td><td>${fa(s.b.i)}</td><td>${fa(s.b.o)}</td><td>${fa(s.l)}</td><td>${fa(s.c)} (${faD(s.p.toFixed(1))}٪)</td><td class="${s.ok?'ok':'bad'}">${s.b.i?(s.ok?'متعادل':'بررسی'):'بدون ورودی'}</td></tr>`).join('');
+ const r=bal(),is=[];
+ S.nodes.forEach(n=>{const b=r[n.key];
+  if(n.node_type==='source'&&b.i>0)is.push(`منبع «${esc(n.label)}» ورودی دارد`);
+  if(n.node_type==='output'&&b.o>0)is.push(`خروجی «${esc(n.label)}» جریان خروجی دارد`);
+  if(n.node_type!=='source'&&b.i===0&&b.o>0)is.push(`«${esc(n.label)}» خروجی دارد اما ورودی ندارد`)});
+ S.edges.forEach(e=>{if(!(+e.kw>0))is.push(`جریان ${esc(e.src)}→${esc(e.dst)} صفر است`)});
+ $('iss').innerHTML=is.map(x=>`<div>⚠ ${x}</div>`).join('')}
+function panel(){const p=$('panel');
+ if(!sel){p.innerHTML='<span class="sub">یک بلوک یا جریان را انتخاب کنید.</span>';return}
+ if(sel.t==='n'){const n=nodeOf(sel.k);if(!n){sel=null;return panel()}
+  p.innerHTML=`<div class="grid"><label class="fld">نام<input data-f="label" value="${esc(n.label)}"></label><label class="fld">نوع<select data-f="node_type">${opts(TYP,n.node_type)}</select></label><label class="fld">تلفات (kW)<input data-f="loss_kw" type="number" min="0" step="any" value="${+n.loss_kw||0}"></label></div><div class="bar"><button id="bAuto">تلفات = ورودی − خروجی</button><button class="dng" id="bDel">حذف بلوک</button></div>`;return}
+ const e=S.edges[sel.i];if(!e){sel=null;return panel()}
+ p.innerHTML=`<div class="sub">${esc((nodeOf(e.src)||{}).label)} ← جریان → ${esc((nodeOf(e.dst)||{}).label)}</div><div class="grid"><label class="fld">حامل<select data-f="carrier">${opts(CAR,e.carrier)}</select></label><label class="fld">توان (kW)<input data-f="kw" type="number" min="0" step="any" value="${+e.kw||0}"></label><label class="fld">شناسه کنتور (اختیاری)<input data-f="meter_id" dir="ltr" value="${esc(e.meter_id||'')}"></label></div><div class="bar"><button class="dng" id="bDelE">حذف جریان</button></div>`}
+function render(){draw();panel();kpi();table();save()}
+function addEdge(a,b){
+ const car=$('car').value;
+ if(S.edges.some(e=>e.src===a&&e.dst===b&&e.carrier===car)){say('این جریان قبلاً وجود دارد');return}
+ push();S.edges.push({src:a,dst:b,carrier:car,kw:0});sel={t:'e',i:S.edges.length-1};say('جریان ساخته شد؛ توان را وارد کنید')}
+const svg=$('svg');
+function pt(e){const r=svg.getBoundingClientRect();return{x:(e.clientX-r.left)*VW/r.width,y:(e.clientY-r.top)*VH/r.height}}
+svg.addEventListener('pointerdown',e=>{
+ const t=e.target.closest('[data-k],[data-e]');drag={t,x0:e.clientX,y0:e.clientY,moved:false};
+ if(t&&t.dataset.k){const n=nodeOf(t.dataset.k),p=pt(e);drag.n=n;drag.dx=p.x-n.x;drag.dy=p.y-n.y;try{svg.setPointerCapture(e.pointerId)}catch(x){}}});
+svg.addEventListener('pointermove',e=>{
+ if(!drag||!drag.n)return;
+ if(!drag.moved){if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<6)return;push();drag.moved=true}
+ const p=pt(e);
+ drag.n.x=Math.max(0,Math.min(VW-W,Math.round((p.x-drag.dx)/10)*10));
+ drag.n.y=Math.max(0,Math.min(VH-H,Math.round((p.y-drag.dy)/10)*10));draw()});
+svg.addEventListener('pointercancel',()=>{drag=null});
+svg.addEventListener('pointerup',()=>{
+ const d=drag;drag=null;if(!d)return;
+ if(d.moved){render();return}
+ const t=d.t;
+ if(!t){sel=null;pend=null;say('');render();return}
+ if(t.dataset.e!==undefined){sel={t:'e',i:+t.dataset.e};render();return}
+ const k=t.dataset.k;
+ if(mode){
+  if(!pend){pend=k;say('بلوک مقصد را بزنید')}
+  else if(pend===k){pend=null;say('')}
+  else{addEdge(pend,k);pend=null}
+ }else sel={t:'n',k};
+ render()});
+$('panel').addEventListener('focusin',push);
+$('panel').addEventListener('input',e=>{
+ const f=e.target.dataset.f;if(!f||!sel)return;
+ const o=sel.t==='n'?nodeOf(sel.k):S.edges[sel.i];if(!o)return;
+ let v=e.target.value;
+ if(e.target.type==='number')v=Math.max(0,+v||0);
+ if(f==='label'&&!v.trim())return;
+ if(f==='meter_id'&&!v){delete o.meter_id}else o[f]=v;
+ draw();kpi();table();save()});
+$('panel').addEventListener('click',e=>{
+ const id=e.target.id;if(!id)return;
+ if(id==='bAuto'){const n=nodeOf(sel.k),b=bal()[n.key];push();n.loss_kw=Math.max(0,Math.round((b.i-b.o)*100)/100);render();panelKeep()}
+ if(id==='bDel'){push();S.edges=S.edges.filter(x=>x.src!==sel.k&&x.dst!==sel.k);S.nodes=S.nodes.filter(n=>n.key!==sel.k);sel=null;render()}
+ if(id==='bDelE'){push();S.edges.splice(sel.i,1);sel=null;render()}});
+function panelKeep(){}
+function newKey(){let k;do{k='n'+(seq++)}while(nodeOf(k));return k}
+$('bAdd').onclick=()=>{push();const k=newKey(),c=S.nodes.length%6;
+ S.nodes.push({key:k,label:'بلوک جدید',node_type:$('addT').value,x:380+c*20,y:200+c*20,loss_kw:0});sel={t:'n',k};render()};
+$('bCon').onclick=()=>{mode=!mode;pend=null;$('bCon').classList.toggle('on',mode);say(mode?'بلوک مبدأ را بزنید':'');render()};
+$('bUndo').onclick=()=>{if(!hist.length){say('چیزی برای بازگشت نیست');return}S=JSON.parse(hist.pop());sel=null;pend=null;say('');render()};
+$('bLoad').onclick=()=>{push();S=build($('tpl').value);sel=null;pend=null;render()};
+$('bExp').onclick=()=>{const s=JSON.stringify({nodes:S.nodes,edges:S.edges},null,1);$('js').value=s;try{navigator.clipboard.writeText(s)}catch(x){}say('JSON ساخته شد')};
+function applyGraph(o,quiet){
+ try{
+  if(!Array.isArray(o.nodes)||!Array.isArray(o.edges))throw'ساختار نامعتبر: nodes و edges لازم است';
+  const ks=new Set();
+  o.nodes.forEach(n=>{if(!n.key||ks.has(n.key))throw'کلید خالی یا تکراری: '+n.key;ks.add(n.key);
+   if(!TYP[n.node_type])throw'نوع نامعتبر: '+n.node_type;
+   n.x=+n.x||0;n.y=+n.y||0;n.loss_kw=+n.loss_kw||0;n.label=n.label||n.key});
+  o.edges.forEach(e=>{if(!ks.has(e.src)||!ks.has(e.dst))throw'جریان به گره ناموجود: '+e.src+'→'+e.dst;
+   if(!CAR[e.carrier])throw'حامل نامعتبر: '+e.carrier;e.kw=+e.kw||0});
+  push();S={nodes:o.nodes,edges:o.edges};sel=null;pend=null;render();say(quiet?'':'بارگذاری شد')
+ }catch(x){say(typeof x==='string'?x:'JSON نامعتبر')}}
+$('bImp').onclick=()=>{let o;try{o=JSON.parse($('js').value)}catch(x){say('JSON نامعتبر');return}applyGraph(o)};
+// Host bridge (when embedded same-origin in the EnMS web app): host sends {source:'enms-host',type:'load',graph}
+function notify(){try{if(parent!==window)parent.postMessage({source:'enms-pfd',type:'change',graph:{nodes:S.nodes,edges:S.edges}},location.origin)}catch(e){}}
+window.addEventListener('message',e=>{const d=e.data;
+ if(e.origin!==location.origin||e.source!==parent||!d||d.source!=='enms-host')return;
+ if(d.type==='load'&&d.graph)applyGraph(d.graph,true)});
+$('addT').innerHTML=opts(TYP,'process');$('car').innerHTML=opts(CAR,'ELEC');
+try{const s=localStorage.getItem('enms_pfd_editor_v1');if(s){const o=JSON.parse(s);if(Array.isArray(o.nodes)&&Array.isArray(o.edges))S=o}}catch(e){}
+if(!S)S=build('ind');
+render();
+</script>
+</body>
+</html>
